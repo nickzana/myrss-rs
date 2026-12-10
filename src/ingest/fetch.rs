@@ -71,6 +71,24 @@ impl Fetcher {
         }
     }
 
+    /// Validate a URL, using the proxy-aware variant when `feed.proxy` is
+    /// configured (see `crate::security::validate_url_proxy`).
+    fn check_url(&self, raw: &str) -> Result<Url, crate::security::ssrf::UrlGuardError> {
+        if self.config.proxy.is_some() {
+            crate::security::validate_url_proxy(
+                raw,
+                self.config.allow_private_networks,
+                &self.config.allowed_hosts,
+            )
+        } else {
+            validate_url(
+                raw,
+                self.config.allow_private_networks,
+                &self.config.allowed_hosts,
+            )
+        }
+    }
+
     pub async fn refresh_due(&self, pool: &SqlitePool) -> usize {
         let feeds = match db::due_feeds(pool).await {
             Ok(v) => v,
@@ -207,11 +225,7 @@ impl Fetcher {
         raw_url: &str,
         folder: Option<&str>,
     ) -> Result<i64, IngestError> {
-        let url = validate_url(
-            raw_url,
-            self.config.allow_private_networks,
-            &self.config.allowed_hosts,
-        )?;
+        let url = self.check_url(raw_url)?;
         match self.fetch(url.as_str(), None, None, None).await? {
             FetchResult::Body {
                 bytes,
@@ -234,11 +248,7 @@ impl Fetcher {
                             &final_url,
                         )
                         .ok_or(IngestError::Parse)?;
-                        let discovered = validate_url(
-                            discovered.as_str(),
-                            self.config.allow_private_networks,
-                            &self.config.allowed_hosts,
-                        )?;
+                        let discovered = self.check_url(discovered.as_str())?;
                         match self.fetch(discovered.as_str(), None, None, None).await? {
                             FetchResult::Body {
                                 bytes,
@@ -281,11 +291,7 @@ impl Fetcher {
         modified: Option<&str>,
         http_auth: Option<&str>,
     ) -> Result<FetchResult, IngestError> {
-        let mut current = validate_url(
-            raw,
-            self.config.allow_private_networks,
-            &self.config.allowed_hosts,
-        )?;
+        let mut current = self.check_url(raw)?;
         let auth_host = current.host_str().unwrap_or_default().to_string();
         for redirect_count in 0..=5 {
             let mut req = self.client.get(current.clone());
@@ -317,11 +323,8 @@ impl Fetcher {
                     .get(header::LOCATION)
                     .and_then(|v| v.to_str().ok())
                     .ok_or(IngestError::Http(resp.status()))?;
-                current = validate_url(
-                    current.join(loc).map_err(|_| IngestError::Parse)?.as_str(),
-                    self.config.allow_private_networks,
-                    &self.config.allowed_hosts,
-                )?;
+                current = self
+                    .check_url(current.join(loc).map_err(|_| IngestError::Parse)?.as_str())?;
                 continue;
             }
             if !resp.status().is_success() {

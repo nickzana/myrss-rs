@@ -3,7 +3,7 @@ use crate::{
     db::{self, EntryQuery},
     ingest::opml,
     models::{AppCredentialCreated, AppCredentialView, EntryState},
-    security::validate_url,
+    security::{validate_url, validate_url_proxy},
     AppState,
 };
 use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -282,11 +282,22 @@ async fn import_opml(
     let feeds = opml::parse_opml(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
     let mut added = 0;
     for (title, url, folder) in feeds {
-        let Ok(url) = validate_url(
-            &url,
-            s.config.feed.allow_private_networks,
-            &s.config.feed.allowed_hosts,
-        ) else {
+        // Proxy-aware validation when feed.proxy is set (see
+        // `crate::security::validate_url_proxy`).
+        let validated = if s.config.feed.proxy.is_some() {
+            validate_url_proxy(
+                &url,
+                s.config.feed.allow_private_networks,
+                &s.config.feed.allowed_hosts,
+            )
+        } else {
+            validate_url(
+                &url,
+                s.config.feed.allow_private_networks,
+                &s.config.feed.allowed_hosts,
+            )
+        };
+        let Ok(url) = validated else {
             continue;
         };
         if db::add_feed(&s.pool, &title, url.as_str(), folder.as_deref())

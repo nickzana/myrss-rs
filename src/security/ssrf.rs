@@ -27,6 +27,33 @@ pub fn validate_url(
     allow_private: bool,
     allowed_hosts: &[String],
 ) -> Result<Url, UrlGuardError> {
+    validate_url_inner(raw, allow_private, allowed_hosts, false)
+}
+
+/// Validate a feed URL when requests egress through an HTTP proxy.
+///
+/// With a proxy configured, feed hosts are resolved and fetched by the
+/// proxy, not by this process. A local `to_socket_addrs` check would
+/// (a) require external DNS reachability from this container — which does
+/// not exist on `internal: true` docker networks — and (b) duplicate a
+/// destination check the proxy's own network policy already enforces
+/// (e.g. gluetun's firewall drops RFC1918 destinations). Every check that
+/// does not require DNS is kept: scheme, credentials, port, and literal-IP
+/// rejection. Only the live resolution step is skipped.
+pub fn validate_url_proxy(
+    raw: &str,
+    allow_private: bool,
+    allowed_hosts: &[String],
+) -> Result<Url, UrlGuardError> {
+    validate_url_inner(raw, allow_private, allowed_hosts, true)
+}
+
+fn validate_url_inner(
+    raw: &str,
+    allow_private: bool,
+    allowed_hosts: &[String],
+    skip_dns_check: bool,
+) -> Result<Url, UrlGuardError> {
     let url = Url::parse(raw).map_err(|_| UrlGuardError::NotAbsolute)?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err(UrlGuardError::Scheme);
@@ -47,6 +74,11 @@ pub fn validate_url(
         if !is_public_ip(ip) {
             return Err(UrlGuardError::PrivateNetwork);
         }
+        return Ok(url);
+    }
+    if skip_dns_check {
+        // Hostname destinations are resolved by the proxy; the local
+        // resolver cannot (and need not) see them.
         return Ok(url);
     }
     let mut resolved = (host, port)
@@ -153,5 +185,33 @@ mod tests {
             Err(UrlGuardError::Scheme)
         ));
         assert!(validate_url("http://example.com:8080/feed", false, &[]).is_err());
+    }
+    #[test]
+    fn proxy_mode_keeps_non_dns_checks() {
+        // Literal private IPs are still rejected without any DNS lookup.
+        assert!(matches!(
+            validate_url_proxy("http://127.0.0.1/feed", false, &[]),
+            Err(UrlGuardError::PrivateNetwork)
+        ));
+        assert!(matches!(
+            validate_url_proxy("http://192.168.0.1/feed", false, &[]),
+            Err(UrlGuardError::PrivateNetwork)
+        ));
+        // Scheme, credentials and port checks still apply.
+        assert!(matches!(
+            validate_url_proxy("file:///tmp/feed", false, &[]),
+            Err(UrlGuardError::Scheme)
+        ));
+        assert!(validate_url_proxy("http://user:pass@example.com/feed", false, &[]).is_err());
+        assert!(validate_url_proxy("http://example.com:8080/feed", false, &[]).is_err());
+        // A hostname that cannot be resolved locally is accepted in proxy
+        // mode: resolution is the proxy's job. This is what allows the
+        // container to run on an `internal: true` docker network.
+        assert!(validate_url_proxy(
+            "https://nonexistent-host-for-test.invalid/feed",
+            false,
+            &[]
+        )
+        .is_ok());
     }
 }
