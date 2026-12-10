@@ -44,9 +44,20 @@
         <section class="list" aria-label="Article list">
           <div class="list-controls">
             <form id="search" class="search"><span data-icon="search"></span><input id="q" type="search" placeholder="Search articles…" aria-label="Search articles"><button type="submit" class="icon-button" title="Search" aria-label="Search" data-icon="arrow"></button></form>
-            <div class="filter-row"><label class="select-label"><span data-icon="filter"></span><select id="statusFilter" aria-label="Reading status"><option value="unread">Unread</option><option value="all">All articles</option><option value="starred">Starred</option><option value="read">Read</option></select></label><div class="view-switch" role="group" aria-label="List density"><button class="icon-button" data-density="comfortable" aria-label="Comfortable view" title="Comfortable view" data-icon="cards"></button><button class="icon-button" data-density="compact" aria-label="Compact view" title="Compact view" data-icon="list"></button></div></div>
+            <div class="filter-row">
+              <div id="statusFilter" class="view-switch" role="group" aria-label="Reading status">
+                <button class="icon-button" data-status="unread" aria-label="Unread" title="Unread" aria-pressed="true" data-icon="inbox"></button>
+                <button class="icon-button" data-status="all" aria-label="All articles" title="All articles" aria-pressed="false" data-icon="layers"></button>
+                <button class="icon-button" data-status="starred" aria-label="Starred" title="Starred" aria-pressed="false" data-icon="star"></button>
+                <button class="icon-button" data-status="read" aria-label="Read" title="Read" aria-pressed="false" data-icon="check"></button>
+              </div>
+              <div class="view-switch" role="group" aria-label="List density">
+                <button class="icon-button" data-density="comfortable" aria-label="Comfortable view" title="Comfortable view" data-icon="cards"></button>
+                <button class="icon-button" data-density="compact" aria-label="Compact view" title="Compact view" data-icon="list"></button>
+              </div>
+            </div>
             <label id="labelFilterWrap" class="label-filter" hidden>Label<select id="labelFilter" aria-label="Filter by label"><option value="">All labels</option></select></label>
-            <div id="activeFilters" class="active-filters" hidden><span id="filterSummary"></span><button id="clearFilters" class="text-button">Clear filters</button></div>
+            <div id="activeFilters" class="active-filters" hidden><span id="filterSummary"></span><button id="clearFilters" class="icon-button" aria-label="Clear filters" title="Clear filters" data-icon="close"></button></div>
           </div>
           <div id="entries" aria-busy="false"></div>
           <button id="more" class="load-more" hidden>Load more articles <span data-icon="chevron"></span></button>
@@ -59,7 +70,7 @@
               <button id="star" class="icon-button" aria-label="Star article" title="Star article" aria-pressed="false" data-icon="star"></button>
               <span class="toolbar-divider"></span>
               <button id="previous" class="icon-button" aria-label="Previous article" title="Previous article (k)" data-icon="up"></button><button id="next" class="icon-button" aria-label="Next article" title="Next article (j)" data-icon="down"></button>
-              <a id="original" class="original-link" target="_blank" rel="noopener noreferrer">Original <span data-icon="external"></span></a>
+              <a id="original" class="icon-button" target="_blank" rel="noopener noreferrer" aria-label="Open original article in a new tab" title="Open original article in a new tab" data-icon="external"></a>
             </div>
             <button id="focusReader" class="icon-button focus-toggle" aria-label="Expand reader" title="Expand reader" aria-pressed="false" data-icon="expand"></button>
           </div>
@@ -74,7 +85,7 @@
         <nav class="settings-nav" aria-label="Settings sections"><a href="#appearance">Appearance</a><a href="#subscriptions">Subscriptions</a><a href="#reader-apps">Reader apps</a></nav>
         <section id="appearance" class="settings-card"><div class="card-heading"><h2>Appearance</h2><span class="muted">This browser only</span></div><div class="preference"><label for="theme">Theme</label><select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div><div class="preference"><label for="density">List density</label><select id="density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div><div class="preference"><label for="textSize">Article text size</label><select id="textSize"><option value="regular">Regular</option><option value="large">Large</option></select></div></section>
         <section id="subscriptions" class="settings-card"><div class="card-heading"><h2>Subscriptions</h2><button class="small-button" data-add-feed><span data-icon="plus"></span>Add feed</button></div><div id="managedFeeds"></div><div class="opml"><h3>Import / export</h3><div class="import-row"><label class="file-label" for="opmlFile">OPML file<input id="opmlFile" type="file" accept=".opml,.xml"></label><button id="importOpml"><span data-icon="upload"></span>Import</button></div><button id="exportOpml" class="text-button"><span data-icon="download"></span>Export OPML</button></div></section>
-        <section id="reader-apps" class="settings-card"><div class="card-heading"><h2>Reader apps</h2></div><form id="credForm" class="inline-form"><label for="credName">App name<input id="credName" placeholder="NetNewsWire" required maxlength="100"></label><button class="primary">Create credential</button></form><div id="credentialResult" class="credential-result" hidden><strong>Copy this password. It won’t be shown again.</strong><pre id="credOut"></pre><button id="dismissCredential" class="text-button">Done</button></div><div id="creds"></div></section>
+        <section id="reader-apps" class="settings-card"><div class="card-heading"><h2>Reader apps</h2></div><form id="credForm" class="inline-form"><label for="credName">App name<input id="credName" placeholder="NetNewsWire" required maxlength="100"></label><button class="primary">Create credential</button></form><div id="credentialResult" class="credential-result" hidden><strong>Copy this password. It won’t be shown again.</strong><pre id="credOut"></pre><button id="dismissCredential" class="icon-button" aria-label="Dismiss credential" title="Dismiss credential" data-icon="check"></button></div><div id="creds"></div></section>
         <section class="settings-card"><div class="card-heading"><h2>Keyboard shortcuts</h2></div><div class="shortcuts"><span><kbd>j</kbd> / <kbd>k</kbd> Next / previous</span><span><kbd>s</kbd> Star article</span><span><kbd>m</kbd> Toggle read</span><span><kbd>Esc</kbd> Back to list</span></div></section>
         <footer class="settings-footer"><button id="logout" class="text-button"><span data-icon="logout"></span>Sign out</button></footer>
       </div>
