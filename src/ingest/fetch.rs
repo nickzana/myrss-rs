@@ -323,8 +323,8 @@ impl Fetcher {
                     .get(header::LOCATION)
                     .and_then(|v| v.to_str().ok())
                     .ok_or(IngestError::Http(resp.status()))?;
-                current = self
-                    .check_url(current.join(loc).map_err(|_| IngestError::Parse)?.as_str())?;
+                current =
+                    self.check_url(current.join(loc).map_err(|_| IngestError::Parse)?.as_str())?;
                 continue;
             }
             if !resp.status().is_success() {

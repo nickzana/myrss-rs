@@ -207,11 +207,9 @@ mod tests {
         // A hostname that cannot be resolved locally is accepted in proxy
         // mode: resolution is the proxy's job. This is what allows the
         // container to run on an `internal: true` docker network.
-        assert!(validate_url_proxy(
-            "https://nonexistent-host-for-test.invalid/feed",
-            false,
-            &[]
-        )
-        .is_ok());
+        assert!(
+            validate_url_proxy("https://nonexistent-host-for-test.invalid/feed", false, &[])
+                .is_ok()
+        );
     }
 }
