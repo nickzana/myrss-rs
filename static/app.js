@@ -180,7 +180,7 @@ function route() {
     if (!wasSettings) { $('#settings h1').focus({ preventScroll: true }); run(loadCreds); }
     if (location.hash !== '#settings') $(location.hash).scrollIntoView();
   }
-  if (!settings && wasSettings) { backToList(false); $('#statusFilter').focus(); }
+  if (!settings && wasSettings) { backToList(false); $('#statusFilter [aria-pressed="true"]').focus(); }
   if (!settings) { $('#credentialResult').hidden = true; $('#credOut').textContent = ''; }
   document.title = settings ? 'Settings · myrss' : ($('#viewTitle').textContent + ' · myrss');
 }
@@ -216,7 +216,7 @@ function updateFilters() {
   const names = { unread: 'Unread', all: 'All articles', starred: 'Starred', read: 'Read' };
   const scope = feedId ? snapshot?.feeds.find(f => f.id === feedId)?.title : folder;
   $('#viewTitle').textContent = scope || names[filter];
-  $('#statusFilter').value = filter;
+  $$('[data-status]').forEach(b => b.setAttribute('aria-pressed', b.dataset.status === filter));
   $$('.nav[data-filter]').forEach(b => {
     const active = !feedId && !folder && b.dataset.filter === filter;
     b.classList.toggle('active', active);
@@ -240,7 +240,10 @@ $$('.nav[data-filter]').forEach(b => b.onclick = () => {
   $('#q').value = ''; $('#labelFilter').value = '';
   chooseScope(null, null);
 });
-$('#statusFilter').onchange = e => { filter = e.target.value; run(() => loadEntries(true)); };
+$$('[data-status]').forEach(b => b.onclick = () => {
+  filter = b.dataset.status;
+  run(() => loadEntries(true));
+});
 $('#labelFilter').onchange = e => { label = e.target.value; run(() => loadEntries(true)); };
 $('#search').onsubmit = e => { e.preventDefault(); query = $('#q').value.trim(); run(() => loadEntries(true)); };
 $('#q').addEventListener('search', () => { if (!$('#q').value) { query = ''; run(() => loadEntries(true)); } });
@@ -293,7 +296,8 @@ function renderEntries() {
   const focusedId = document.activeElement?.dataset?.entryId;
   $('#entries').innerHTML = entries.map(e =>
     '<button class="entry ' + (e.read ? 'read ' : '') + (selected === e.id ? 'selected' : '') + '" data-entry-id="' + e.id + '" aria-current="' + (selected === e.id) + '">' +
-    '<span class="entry-meta"><span class="unread-dot" aria-label="' + (e.read ? 'Read' : 'Unread') + '"></span><span class="entry-feed">' + esc(e.feed_title) + '</span>' + (e.starred ? '<span class="entry-star" aria-label="Starred">' + icon('star') + '</span>' : '') + '<time title="' + esc(date(e.published_at || e.discovered_at)) + '">' + esc(date(e.published_at || e.discovered_at, true)) + '</time></span>' +
+    '<span class="entry-meta"><span class="entry-status">' + icon(e.read ? 'check' : 'circle') + (e.read ? 'Read' : 'Unread') + '</span>' +
+    '<span class="entry-feed">' + esc(e.feed_title) + '</span>' + (e.starred ? '<span class="entry-star" aria-label="Starred">' + icon('star') + '</span>' : '') + '<time title="' + esc(date(e.published_at || e.discovered_at)) + '">' + esc(date(e.published_at || e.discovered_at, true)) + '</time></span>' +
     '<h3>' + esc(e.title || 'Untitled article') + '</h3>' + (e.author ? '<span class="entry-author">' + esc(e.author) + '</span>' : '') + '</button>'
   ).join('');
   if (!entries.length) {
@@ -366,6 +370,7 @@ async function changeState(entry, state) {
   try {
     await api('/api/v1/entries/' + entry.id, { method: 'POST', body: JSON.stringify(state) });
     Object.assign(entry, state);
+    if (current?.id === entry.id) Object.assign(current, state);
     const item = entries.find(e => e.id === entry.id);
     if (item) Object.assign(item, state);
     renderEntries(); updateArticleActions();
@@ -391,7 +396,7 @@ function backToList(focus = true) {
   articleRequest++;
   $('#workspace').classList.remove('article-open');
   setReaderFocus(false);
-  if (focus) ($('[data-entry-id="' + selected + '"]') || $('#statusFilter')).focus({ preventScroll: true });
+  if (focus) ($('[data-entry-id="' + selected + '"]') || $('#statusFilter [aria-pressed="true"]')).focus({ preventScroll: true });
 }
 $('#backToList').onclick = () => backToList();
 
