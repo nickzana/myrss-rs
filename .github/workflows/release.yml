@@ -8,6 +8,9 @@ permissions:
   packages: write
 jobs:
   image:
+    # Publishing needs a Docker daemon and GHCR credentials; the hardened
+    # Forgejo guests provide neither (see ci.yml), so this runs on GitHub.
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
