@@ -10,7 +10,14 @@ jobs:
           node-version: '22'
       - run: node --check static/app.js
       - run: node --test tests/frontend.test.cjs
+  # The two forges differ: data.forgejo.org (the action mirror) has no
+  # redirects for the dtolnay/Swatinem users, the runner clones every `uses`
+  # action before running any step (step-level `if` cannot avoid that), and
+  # the hardened CI guests give job containers no Docker daemon or socket.
+  # Job-level `if` skips cleanly without preparing the job, so the
+  # forge-specific work is split here instead.
   rust:
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +27,30 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+  # Same checks on the Forgejo side, without the unmirrored actions: the
+  # job image (node:20-bookworm) ships no Rust toolchain, so install rustup
+  # from static.rust-lang.org (permitted by the CI egress policy; verified
+  # on the CI microVM: rustc 1.100.1 stable plus rustfmt/clippy in ~40s).
+  rust-forgejo:
+    if: github.server_url != 'https://github.com'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: |
+          curl -sSf https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init
+          chmod +x /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --default-toolchain stable
+          "$HOME/.cargo/bin/rustup" component add rustfmt clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
   docker:
+    # BuildKit needs a Docker daemon; the hardened Forgejo guests
+    # intentionally give job containers no socket, so this runs on GitHub.
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
