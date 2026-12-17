@@ -16,6 +16,7 @@ pub struct ParsedEntry {
     pub title: String,
     pub author: Option<String>,
     pub summary: Option<String>,
+    pub image: Option<String>,
     pub content: Option<String>,
     pub published_at: Option<DateTime<Utc>>,
 }
@@ -43,6 +44,35 @@ pub fn parse_feed(
                 .links
                 .iter()
                 .find_map(|l| Url::parse(&l.href).ok().map(|u| u.to_string()));
+            let image = e
+                .media
+                .iter()
+                .flat_map(|media| &media.content)
+                .find_map(|c| {
+                    let mime = c.content_type.as_ref()?.to_string();
+                    if !mime.starts_with("image/") {
+                        return None;
+                    }
+                    c.url.as_ref().map(Url::to_string)
+                })
+                .or_else(|| {
+                    e.links
+                        .iter()
+                        .find(|l| {
+                            l.rel.as_deref() == Some("enclosure")
+                                && l.media_type
+                                    .as_deref()
+                                    .is_some_and(|t| t.starts_with("image/"))
+                        })
+                        .map(|l| l.href.clone())
+                })
+                .or_else(|| {
+                    e.media
+                        .iter()
+                        .flat_map(|media| &media.thumbnails)
+                        .next()
+                        .map(|t| t.image.uri.clone())
+                });
             let content = e.content.and_then(|c| c.body.or(c.src.map(|s| s.href)));
             let summary = e.summary.map(|s| s.content);
             let guid = e.id.trim().to_string();
@@ -69,6 +99,7 @@ pub fn parse_feed(
                     .unwrap_or_else(|| "Untitled".into()),
                 author: e.authors.first().map(|a| a.name.clone()),
                 summary,
+                image,
                 content,
                 published_at: e.published.or(e.updated),
             }

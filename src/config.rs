@@ -102,8 +102,16 @@ pub struct ServerConfig {
     #[serde(default)]
     pub remote_media: bool,
     #[serde(default)]
+    pub cache_images: bool,
+    #[serde(default)]
     pub debug: bool,
     pub retention_days: Option<i64>,
+}
+
+impl ServerConfig {
+    pub fn allow_remote_media(&self) -> bool {
+        self.remote_media && !self.cache_images
+    }
 }
 
 fn default_listen() -> SocketAddr {

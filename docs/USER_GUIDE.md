@@ -24,6 +24,31 @@ article's back arrow returns to the list.
 Keyboard: `j`/`k` move between articles, `s` stars, `m` toggles read,
 and `Esc` returns to the list.
 
+## Local article images
+
+To download images when myrss refreshes feeds, set these options in the
+existing `[server]` section of `config.toml` and restart myrss.
+
+```toml
+[server]
+cache_images = true
+remote_media = false
+```
+
+The built-in reader displays images from article and summary HTML. If neither
+includes an inline image, myrss looks for an image enclosure or thumbnail.
+The server contacts image hosts during refresh, so they can see its IP address
+and the requested URL. Opening the article only requests images from myrss.
+Caching takes precedence over `remote_media` and is off by default.
+
+Images appear as feeds return article bodies again. Unchanged feeds and older
+articles no longer in a feed won't be backfilled. Downloads are best effort
+and limited to 12 distinct URLs per article, 24 attempts per feed refresh,
+and 2 MiB per image. Supported formats are JPEG, PNG, GIF, WebP and AVIF.
+myrss reuses a downloaded URL while any article references it. Images count
+toward SQLite database and backup size. Set `server.retention_days` to
+limit how long ordinary articles and their images are kept.
+
 ## Settings
 
 **Settings** is a separate screen, linked at the bottom of the sidebar.

@@ -25,6 +25,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/session", get(session))
         .route("/auth-mode", get(auth_mode))
         .route("/snapshot", get(snapshot))
+        .route("/images/{key}", get(image))
         .route("/entries", get(entries))
         .route("/entries/{id}", get(entry).post(set_state))
         .route("/entries/read-all", post(mark_all_read))
@@ -76,13 +77,38 @@ async fn session(
         serde_json::json!({"user":"owner","csrf_token":csrf,"mode":s.auth_mode()}),
     ))
 }
+async fn image(
+    State(s): State<Arc<AppState>>,
+    ConnectInfo(a): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Path(key): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    auth(&s, &h, a).await?;
+    let (mime, body): (String, Vec<u8>) =
+        sqlx::query_as("SELECT mime, body FROM images WHERE key=?")
+            .bind(key)
+            .fetch_optional(&s.pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+    Ok((
+        [
+            ("content-type", mime.as_str()),
+            ("cache-control", "private, max-age=86400"),
+            ("cross-origin-resource-policy", "same-origin"),
+        ],
+        body,
+    )
+        .into_response())
+}
+
 async fn snapshot(
     State(s): State<Arc<AppState>>,
     ConnectInfo(a): ConnectInfo<SocketAddr>,
     h: HeaderMap,
 ) -> ApiResult<Json<crate::models::Snapshot>> {
     auth(&s, &h, a).await?;
-    db::snapshot(&s.pool, s.auth_mode(), s.config.server.remote_media)
+    db::snapshot(&s.pool, s.auth_mode(), s.config.server.allow_remote_media())
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
