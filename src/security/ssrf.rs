@@ -70,7 +70,7 @@ fn validate_url_inner(
     if allow_private || explicitly_allowed {
         return Ok(url);
     }
-    if let Ok(ip) = host.parse::<IpAddr>() {
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
         if !is_public_ip(ip) {
             return Err(UrlGuardError::PrivateNetwork);
         }
@@ -98,7 +98,7 @@ fn validate_url_inner(
 }
 
 pub fn is_public_ip(ip: IpAddr) -> bool {
-    match ip {
+    match ip.to_canonical() {
         IpAddr::V4(v4) => {
             !(v4.is_private()
                 || v4.is_loopback()
@@ -197,6 +197,12 @@ mod tests {
             validate_url_proxy("http://192.168.0.1/feed", false, &[]),
             Err(UrlGuardError::PrivateNetwork)
         ));
+        for url in ["http://[::1]/", "http://[::ffff:127.0.0.1]/"] {
+            assert!(matches!(
+                validate_url_proxy(url, false, &[]),
+                Err(UrlGuardError::PrivateNetwork)
+            ));
+        }
         // Scheme, credentials and port checks still apply.
         assert!(matches!(
             validate_url_proxy("file:///tmp/feed", false, &[]),

@@ -206,7 +206,7 @@ pub async fn import_freshrss(state: &AppState, source: &Path) -> Result<ImportRe
                 sanitize_html(
                     &v,
                     link.as_deref().or(site_url.as_deref()),
-                    state.config.server.remote_media,
+                    state.config.server.allow_remote_media(),
                 )
             });
         let entry_id = sqlx::query_scalar::<_, i64>(

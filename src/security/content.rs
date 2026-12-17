@@ -1,6 +1,17 @@
 use std::collections::HashSet;
 
 pub fn sanitize_html(input: &str, base_url: Option<&str>, allow_remote_media: bool) -> String {
+    sanitize_images(input, base_url, allow_remote_media, |src| {
+        Some(src.to_owned())
+    })
+}
+
+pub(crate) fn sanitize_images(
+    input: &str,
+    base_url: Option<&str>,
+    allow_remote_media: bool,
+    image: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+) -> String {
     let mut builder = ammonia::Builder::default();
     builder.tags(allowed_tags());
     builder.generic_attributes(["title", "lang", "dir"].into_iter().collect());
@@ -25,11 +36,31 @@ pub fn sanitize_html(input: &str, base_url: Option<&str>, allow_remote_media: bo
         builder.rm_tags(["img", "picture", "source", "video", "audio"]);
     }
     builder.link_rel(Some("noopener noreferrer nofollow"));
-    let cleaned = builder.clean(input).to_string();
-    match base_url {
-        Some(base) => absolutize(&cleaned, base),
-        None => cleaned,
-    }
+    let base = base_url.and_then(|s| url::Url::parse(s).ok());
+    builder.attribute_filter(move |tag, attr, value| {
+        if attr == "src" && tag == "img" {
+            if value.trim().is_empty() || value.starts_with('#') {
+                return None;
+            }
+            let mut url = url::Url::options()
+                .base_url(base.as_ref())
+                .parse(value)
+                .ok()?;
+            if !matches!(url.scheme(), "http" | "https") {
+                return None;
+            }
+            url.set_fragment(None);
+            return image(url.as_str()).map(Into::into);
+        }
+        if attr == "href" && !value.starts_with('#') {
+            if let Some(url) = base.as_ref().and_then(|base| base.join(value).ok()) {
+                return matches!(url.scheme(), "http" | "https" | "mailto")
+                    .then(|| url.to_string().into());
+            }
+        }
+        Some(value.into())
+    });
+    builder.clean(input).to_string()
 }
 
 fn allowed_tags() -> HashSet<&'static str> {
@@ -94,41 +125,6 @@ fn allowed_tags() -> HashSet<&'static str> {
     ]
     .into_iter()
     .collect()
-}
-
-fn absolutize(html: &str, base: &str) -> String {
-    // Keep this deliberately conservative: only common href/src attributes are resolved.
-    let mut out = String::with_capacity(html.len() + base.len());
-    let mut rest = html;
-    while let Some(pos) = rest.find(['h', 's']) {
-        out.push_str(&rest[..pos]);
-        rest = &rest[pos..];
-        let marker = if rest.starts_with("href=\"") {
-            "href=\""
-        } else if rest.starts_with("src=\"") {
-            "src=\""
-        } else {
-            out.push(rest.chars().next().unwrap());
-            rest = &rest[1..];
-            continue;
-        };
-        out.push_str(marker);
-        rest = &rest[marker.len()..];
-        let end = rest.find('\"').unwrap_or(rest.len());
-        let (value, tail) = rest.split_at(end);
-        if !value.starts_with("#") && !value.starts_with("data:") {
-            if let Ok(resolved) = url::Url::parse(base).and_then(|b| b.join(value)) {
-                out.push_str(resolved.as_str());
-            } else {
-                out.push_str(value);
-            }
-        } else {
-            out.push_str(value);
-        }
-        rest = tail;
-    }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]
