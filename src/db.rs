@@ -161,6 +161,39 @@ pub async fn upsert_entry(
     content: Option<&str>,
     published: Option<DateTime<Utc>>,
 ) -> DbResult<i64> {
+    upsert_entry_with_images(
+        pool,
+        feed_id,
+        guid,
+        url,
+        title,
+        author,
+        summary,
+        content,
+        published,
+        &[],
+    )
+    .await
+}
+
+pub(crate) struct EntryImage {
+    pub key: String,
+    pub download: Option<(&'static str, Vec<u8>)>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn upsert_entry_with_images(
+    pool: &SqlitePool,
+    feed_id: i64,
+    guid: &str,
+    url: Option<&str>,
+    title: &str,
+    author: Option<&str>,
+    summary: Option<&str>,
+    content: Option<&str>,
+    published: Option<DateTime<Utc>>,
+    images: &[EntryImage],
+) -> DbResult<i64> {
     let now = Utc::now();
     let mut tx = pool.begin().await?;
     if sqlx::query_scalar::<_, i64>(
@@ -198,6 +231,25 @@ pub async fn upsert_entry(
         .bind(content.unwrap_or(""))
         .execute(&mut *tx)
         .await?;
+    // Keep unchanged references intact so the cleanup trigger preserves shared blobs.
+    let keys: Vec<_> = images.iter().map(|image| &image.key).collect();
+    sqlx::query("DELETE FROM entry_images WHERE entry_id=? AND image_key NOT IN (SELECT value FROM json_each(?))")
+        .bind(id).bind(serde_json::to_string(&keys).expect("string array")).execute(&mut *tx).await?;
+    for image in images {
+        if let Some((mime, body)) = &image.download {
+            sqlx::query("INSERT OR IGNORE INTO images(key,mime,body) VALUES(?,?,?)")
+                .bind(&image.key)
+                .bind(mime)
+                .bind(body)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("INSERT OR IGNORE INTO entry_images SELECT ?,key FROM images WHERE key=?")
+            .bind(id)
+            .bind(&image.key)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(id)
 }

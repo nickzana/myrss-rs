@@ -31,5 +31,6 @@ allowed_hosts = []
 
 [server]
 remote_media = false
+cache_images = false # prefetch article images into SQLite during refresh
 # retention_days = 90 # unset = keep all entries forever
 debug = false

@@ -1,3 +1,4 @@
+mod images;
 use crate::{
     config::FeedConfig,
     db,
@@ -5,6 +6,7 @@ use crate::{
     security::{sanitize_html, validate_url},
 };
 use futures::StreamExt;
+use images::ImageBudget;
 use reqwest::{header, Client, StatusCode};
 use sqlx::SqlitePool;
 use std::sync::Arc;
@@ -41,6 +43,7 @@ pub struct Fetcher {
     client: Client,
     config: FeedConfig,
     remote_media: bool,
+    cache_images: bool,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -67,8 +70,14 @@ impl Fetcher {
             client,
             config,
             remote_media,
+            cache_images: false,
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    pub fn with_image_cache(mut self, enabled: bool) -> Self {
+        self.cache_images = enabled;
+        self
     }
 
     /// Validate a URL, using the proxy-aware variant when `feed.proxy` is
@@ -169,39 +178,44 @@ impl Fetcher {
                         .execute(pool)
                         .await?;
                 }
-                for item in entries.into_iter().take(10_000) {
-                    let content = item.content.map(|mut v| {
-                        truncate_utf8(&mut v, self.config.max_article_bytes);
-                        sanitize_html(
-                            &v,
-                            item.url
-                                .as_deref()
-                                .or(site_url.as_deref())
-                                .or(Some(url.as_str())),
-                            self.remote_media,
-                        )
-                    });
-                    let summary = item.summary.map(|mut v| {
-                        truncate_utf8(&mut v, self.config.max_article_bytes);
-                        sanitize_html(
-                            &v,
-                            item.url
-                                .as_deref()
-                                .or(site_url.as_deref())
-                                .or(Some(url.as_str())),
-                            self.remote_media,
-                        )
-                    });
-                    db::upsert_entry(
+                let mut budget = ImageBudget::default();
+                for mut item in entries.into_iter().take(10_000) {
+                    let base = item
+                        .url
+                        .as_deref()
+                        .or(site_url.as_deref())
+                        .unwrap_or(url.as_str());
+                    for v in [&mut item.content, &mut item.summary].into_iter().flatten() {
+                        truncate_utf8(v, self.config.max_article_bytes);
+                    }
+                    let mut images = Vec::new();
+                    if self.cache_images {
+                        images = self
+                            .cache_article(
+                                pool,
+                                &mut item.content,
+                                &mut item.summary,
+                                base,
+                                item.image.as_deref(),
+                                &mut budget,
+                            )
+                            .await?;
+                    } else {
+                        for v in [&mut item.content, &mut item.summary].into_iter().flatten() {
+                            *v = sanitize_html(v, Some(base), self.remote_media);
+                        }
+                    }
+                    db::upsert_entry_with_images(
                         pool,
                         feed.id,
                         &item.guid,
                         item.url.as_deref(),
                         &item.title,
                         item.author.as_deref(),
-                        summary.as_deref(),
-                        content.as_deref(),
+                        item.summary.as_deref(),
+                        item.content.as_deref(),
                         item.published_at,
+                        &images,
                     )
                     .await?;
                 }
@@ -291,6 +305,18 @@ impl Fetcher {
         modified: Option<&str>,
         http_auth: Option<&str>,
     ) -> Result<FetchResult, IngestError> {
+        self.fetch_limited(raw, etag, modified, http_auth, self.config.max_feed_bytes)
+            .await
+    }
+
+    async fn fetch_limited(
+        &self,
+        raw: &str,
+        etag: Option<&str>,
+        modified: Option<&str>,
+        http_auth: Option<&str>,
+        limit: usize,
+    ) -> Result<FetchResult, IngestError> {
         let mut current = self.check_url(raw)?;
         let auth_host = current.host_str().unwrap_or_default().to_string();
         for redirect_count in 0..=5 {
@@ -340,7 +366,7 @@ impl Fetcher {
             let modified = header_string(&resp, header::LAST_MODIFIED);
             let mut bytes = Vec::new();
             while let Some(chunk) = resp.chunk().await? {
-                if bytes.len() + chunk.len() > self.config.max_feed_bytes {
+                if bytes.len() + chunk.len() > limit {
                     return Err(IngestError::Http(StatusCode::PAYLOAD_TOO_LARGE));
                 }
                 bytes.extend_from_slice(&chunk);

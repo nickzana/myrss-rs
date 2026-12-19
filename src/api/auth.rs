@@ -225,7 +225,9 @@ pub async fn authenticated(
             let token = session_cookie(headers).ok_or(StatusCode::UNAUTHORIZED)?;
             db::validate_session(&state.pool, &token, state.config.auth.session_idle_hours)
                 .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .map(Some)
+                .ok_or(StatusCode::UNAUTHORIZED)
         }
     }
 }

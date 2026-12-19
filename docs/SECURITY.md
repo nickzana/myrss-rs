@@ -44,6 +44,11 @@ flowchart LR
 - Article HTML is sanitized with ammonia. Scripts, forms, styles, unsafe URL
   schemes, and remote media are removed or blocked. Remote media is off by
   default.
+- Optional `server.cache_images` uses the feed proxy and network rules on
+  every image request and redirect. Review private network exceptions before
+  enabling it. Image requests omit feed credentials. myrss checks MIME types
+  and raster signatures, excludes SVG, and serves cached bytes through a
+  session-protected endpoint. The reader blocks remote images in this mode.
 
 ## Authentication
 

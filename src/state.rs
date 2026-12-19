@@ -15,7 +15,8 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(config: Config, pool: SqlitePool) -> Self {
-        let fetcher = Fetcher::new(config.feed.clone(), config.server.remote_media);
+        let fetcher = Fetcher::new(config.feed.clone(), config.server.remote_media)
+            .with_image_cache(config.server.cache_images);
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
             .build()

@@ -294,3 +294,111 @@ async fn freshrss_import_accepts_custom_prefix_and_data_directory() {
         .unwrap()
         .is_some());
 }
+
+#[tokio::test]
+async fn article_images_are_prefetched_private_and_removed_with_entries() {
+    use axum::{http::HeaderMap, routing::get, Router};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use tokio::net::TcpListener;
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(dir.path());
+    cfg.feed.allowed_hosts.push("127.0.0.1".into());
+    cfg.server.cache_images = true;
+    let pool = db::connect(&cfg).await.unwrap();
+    let state = Arc::new(myrss::AppState::new(cfg, pool.clone()));
+    let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", origin.local_addr().unwrap());
+    let rss = format!(
+        r#"<rss version="2.0"><channel><title>Example</title>
+      <item><guid>a</guid><title>A</title><link>{base}/post/story</link>
+      <description><![CDATA[<p>Hello</p><img alt="Photo" src="../photo?a=1&amp;b=2" onerror="bad()"><img src="/invalid">]]></description></item>
+      <item><guid>b</guid><title>B</title><link>{base}/story</link>
+      <description>Story B</description><enclosure url="{base}/photo?a=1&amp;b=2" type="image/gif" length="35"/></item>
+      </channel></rss>"#
+    );
+    let hits = Arc::new(AtomicUsize::new(0));
+    let count = hits.clone();
+    const GIF: &[u8] =
+        b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+    let publisher = Router::new()
+        .route("/feed", get(move || async move { rss }))
+        .route(
+            "/photo",
+            get(move |headers: HeaderMap, uri: axum::http::Uri| async move {
+                assert_eq!(uri.query(), Some("a=1&b=2"));
+                assert!(!headers.contains_key("authorization"));
+                count.fetch_add(1, Ordering::SeqCst);
+                ([("content-type", "image/gif")], GIF)
+            }),
+        )
+        .route(
+            "/invalid",
+            get(|| async { ([("content-type", "image/png")], "<script>bad()</script>") }),
+        );
+    let task = tokio::spawn(async move { axum::serve(origin, publisher).await.unwrap() });
+    let url = format!("{base}/feed");
+    let id = db::add_feed(&pool, "Example", &url, None).await.unwrap();
+    let mut feed = db::get_feed_by_url(&pool, &url).await.unwrap().unwrap();
+    feed.http_auth = Some("feed:secret".into());
+    for _ in 0..2 {
+        state.fetcher.refresh_feed(&pool, &feed).await.unwrap();
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    task.abort();
+    let key: String = sqlx::query_scalar("SELECT key FROM images")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/images/{key}");
+    let html: String = sqlx::query_scalar("SELECT summary FROM entries WHERE title='A'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(
+        html.contains(&path) && html.contains("Photo") && html.contains("Hello"),
+        "{html}"
+    );
+    assert!(!html.contains("http") && !html.contains("onerror") && !html.contains("invalid"));
+    let enclosure: String = sqlx::query_scalar("SELECT summary FROM entries WHERE title='B'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(
+        enclosure.contains(&path) && enclosure.contains("Story B"),
+        "{enclosure}"
+    );
+    let reader = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let local = format!("http://{}{path}", reader.local_addr().unwrap());
+    let app = myrss::api::router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let server = tokio::spawn(async move { axum::serve(reader, app).await.unwrap() });
+    let client = reqwest::Client::new();
+    let request = |cookie: &str| {
+        client
+            .get(&local)
+            .header("Cookie", format!("myrss_session={cookie}"))
+    };
+    assert_eq!(request("invalid").send().await.unwrap().status(), 401);
+    let (token, _) = db::create_session(&pool, 1).await.unwrap();
+    let response = request(&token).send().await.unwrap();
+    assert_eq!(response.headers()["content-type"], "image/gif");
+    assert!(!response.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .contains("https:"));
+    assert_eq!(response.bytes().await.unwrap().as_ref(), GIF);
+    sqlx::query("DELETE FROM entries WHERE title='A'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(request(&token).send().await.unwrap().status(), 200);
+    sqlx::query("DELETE FROM feeds WHERE id=?")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(request(&token).send().await.unwrap().status(), 404);
+    server.abort();
+}
