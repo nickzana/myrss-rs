@@ -110,14 +110,20 @@ test('late article responses cannot replace the article currently being read', a
 test('opening an unread article updates local read state after the server succeeds', async () => {
   const app = setup();
   const calls = [];
+  let finishSave;
+  const save = new Promise(resolve => { finishSave = resolve; });
   app.context.api = async (url, options) => {
     calls.push([url, options]);
-    if (options?.method === 'POST') return null;
+    if (options?.method === 'POST') return save;
     if (url.endsWith('snapshot')) return { feeds: [], folders: [], labels: [], total: 1, unread: 0, starred: 0 };
     return { id: 1, title: 'Article', read: false };
   };
   app.evaluate("entries = [{id: 1, title: 'Article', read: false}]");
-  await app.evaluate('openArticle(1)');
+  const opening = app.evaluate('openArticle(1)');
+  assert.match(app.element('#entries').innerHTML, /<\/svg>Unread<\/span>/);
+  finishSave();
+  await opening;
+  assert.match(app.element('#entries').innerHTML, /<\/svg>Read<\/span>/);
   assert.equal(app.evaluate('entries[0].read'), true);
   assert.equal(app.evaluate('current.read'), true);
   assert.equal(calls.filter(([, options]) => options?.method === 'POST').length, 1);
